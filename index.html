@@ -1,0 +1,460 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CRAM puzzle solver</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..100,400..800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a puzzle desk with a lab notebook beside it: exact, plain, a little playful.
+   IDEA: the puzzle page of a newspaper, with a solver pencilling in the answer while you watch.
+   PICTURE: the big board (or the 30 x 30 maze); while the search runs, cells it wants to change glow red.
+   COLOUR and TYPE: paper white and ink black in flat bands, graphite greys, one spot red; Archivo, condensed for titles.
+   LAYOUT: black title band with tabs; board left, controls right above 900px, stacked below; notes and steps under. */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#121212);--ink:light-dark(#111,#ecece9);--mute:light-dark(#5c5c58,#a6a6a1);--zone:light-dark(#f1f1ed,#1d1d1c);--line:light-dark(#cfcfca,#3a3a38);--spot:light-dark(#d92b1b,#ff5d4c);--soft:light-dark(#fde2dd,#4b1f1a);--band:light-dark(#111,#000);--paper:light-dark(#fff,#161616);--mw:#141414;--mo:#fff;--mf:#d3d3cc;--mp:#d92b1b;--ms:#f8cdc6}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Archivo,system-ui,sans-serif;font-variation-settings:"wdth" 100;overflow-x:clip}
+a{color:inherit;text-underline-offset:3px}
+.band{padding:clamp(24px,4vw,56px) max(5vw,16px)}.wrap{max-width:1240px;margin:0 auto}
+header{background:var(--band);color:#f4f4f1;padding-bottom:0}
+h1,h2{font-stretch:78%;font-weight:800;line-height:1.05;text-wrap:balance;margin:0}
+h1{font-size:clamp(32px,5vw,50px)}h2{font-size:26px;margin-bottom:10px}
+.lede{max-width:70ch;margin:12px 0 0;color:#cfcfca}
+nav{display:flex;flex-wrap:wrap;gap:4px;margin-top:22px}
+nav a{padding:11px 18px;text-decoration:none;font-weight:600;border-radius:8px 8px 0 0;color:#cfcfca}
+nav a[aria-current=page]{background:var(--bg);color:var(--ink)}
+.view{display:none}.view.on{display:block}
+.stage{display:grid;gap:clamp(20px,3vw,40px);grid-template-columns:minmax(0,1fr)}
+@media(min-width:900px){.stage{grid-template-columns:minmax(0,560px) minmax(0,1fr)}}
+.board{display:grid;grid-template-columns:repeat(9,minmax(0,1fr));aspect-ratio:1;border:3px solid var(--ink);background:var(--paper);user-select:none;outline:none;max-width:560px}
+.board:focus-visible{box-shadow:0 0 0 3px var(--spot)}
+.cell{display:grid;place-items:center;border-right:1px solid var(--line);border-bottom:1px solid var(--line);font-size:clamp(17px,4.6vw,30px);font-variant-numeric:tabular-nums;cursor:pointer;transition:background .15s}
+.cell:nth-child(9n+3),.cell:nth-child(9n+6){border-right:2px solid var(--ink)}
+.cell:nth-child(n+19):nth-child(-n+27),.cell:nth-child(n+46):nth-child(-n+54){border-bottom:2px solid var(--ink)}
+.cell.g{font-weight:800}.cell.t{color:var(--mute)}.cell.f{background:var(--soft);color:var(--spot)}
+.cell.s{color:var(--ink);font-weight:500}.cell.x{background:var(--soft);color:var(--spot);font-weight:800}
+.cell.sel{box-shadow:inset 0 0 0 3px var(--spot)}
+.pad{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:4px;margin-top:8px;max-width:560px}
+button,select,input{font:inherit;font-size:16px;color:inherit}
+button{min-height:44px;padding:0 16px;border:1.5px solid var(--ink);background:var(--bg);border-radius:8px;cursor:pointer;font-weight:600}
+button:hover{background:var(--zone)}button:disabled{opacity:.4;cursor:default}
+button.go{background:var(--ink);color:var(--bg)}button.go:hover{background:var(--spot);border-color:var(--spot)}button.go:disabled{background:var(--ink);border-color:var(--ink)}
+button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+:focus-visible{outline:3px solid var(--spot);outline-offset:2px}
+.pad button{padding:0;font-variant-numeric:tabular-nums}
+select,input[type=text]{min-height:44px;width:100%;padding:8px 10px;border:1.5px solid var(--line);border-radius:8px;background:var(--paper)}
+input[type=text]{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:14px;letter-spacing:-.02em}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.lab{font-size:13px;color:var(--mute);margin:18px 0 6px;font-weight:600}
+.lab:first-child{margin-top:0}
+.stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1px;background:var(--line);border:1px solid var(--line);margin-top:18px}
+@media(min-width:560px){.stats{grid-template-columns:repeat(4,minmax(0,1fr))}}
+.stats div{background:var(--bg);padding:10px 12px}.stats b{display:block;font-size:22px;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.stats span{font-size:13px;color:var(--mute)}
+.verdict{margin-top:14px;padding:12px 14px;background:var(--zone);border-left:4px solid var(--line);min-height:48px}
+.verdict.ok{border-color:var(--ink)}.verdict.bad{border-color:var(--spot)}
+.small{font-size:13px;color:var(--mute)}
+.notes{background:var(--zone)}
+.two{display:grid;gap:clamp(20px,3vw,40px);grid-template-columns:minmax(0,1fr)}
+@media(min-width:900px){.two{grid-template-columns:minmax(0,320px) minmax(0,1fr)}}
+.mini{display:grid;grid-template-columns:repeat(9,minmax(0,1fr));aspect-ratio:1;border:2px solid var(--ink);max-width:320px;background:var(--paper)}
+.mini i{border-right:1px solid var(--line);border-bottom:1px solid var(--line);cursor:pointer}
+.mini i:nth-child(9n+3),.mini i:nth-child(9n+6){border-right:2px solid var(--ink)}
+.mini i:nth-child(n+19):nth-child(-n+27),.mini i:nth-child(n+46):nth-child(-n+54){border-bottom:2px solid var(--ink)}
+.mini i.me{background:var(--ink)!important}
+p{max-width:70ch}
+.bar{height:10px;background:var(--line);border-radius:5px;overflow:hidden;margin-top:10px;max-width:520px}.bar i{display:block;height:100%;width:0;background:var(--spot);transition:width .2s}
+table{border-collapse:collapse;font-variant-numeric:tabular-nums;margin-top:8px}
+th,td{padding:7px 10px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}th:first-child,td:first-child{text-align:left}
+th{font-size:13px;color:var(--mute);font-weight:600}.scroll{overflow-x:auto}
+@media(max-width:600px){th,td{padding:6px 6px}table{font-size:14px}}
+.fig{position:relative;aspect-ratio:1;max-width:560px;border:3px solid var(--ink)}.fig>canvas{position:absolute;inset:0;width:100%;height:100%}
+.key{display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:10px;font-size:13px;color:var(--mute)}.key i{display:inline-block;width:12px;height:12px;margin-right:6px;vertical-align:-1px;border:1px solid var(--line)}
+pre{overflow-x:auto;background:var(--zone);padding:12px 14px;margin:8px 0 0;font:13.5px/1.5 ui-monospace,Menlo,Consolas,monospace;border-radius:8px}
+code{overflow-wrap:anywhere}
+.step{display:grid;grid-template-columns:44px minmax(0,1fr);gap:14px;margin-top:28px;max-width:900px}
+.step>b{width:44px;height:44px;border-radius:50%;background:var(--ink);color:var(--bg);display:grid;place-items:center;font-size:18px}
+.step h3{margin:6px 0 4px;font-size:19px}
+.cp{position:relative}.cp button{position:absolute;top:6px;right:6px;min-height:32px;padding:0 10px;font-size:13px;background:var(--paper)}
+.cp pre{padding-right:72px}
+details summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center}
+footer{border-top:1px solid var(--line)}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header class="band"><div class="wrap">
+  <h1>A learned energy solves Sudoku in your browser</h1>
+  <p class="lede">An unofficial, runnable demo of CRAM from the paper “Classical Energies Learn to Reason 1,000× Faster than Looped Models” (<a href="https://arxiv.org/abs/2611.17309">arXiv 2611.17309</a>). It uses the authors' released weights (<a href="https://github.com/Prefrontal-AI/CRAM">github.com/Prefrontal-AI/CRAM</a>, Apache-2.0), the paper's search and its training recipe, ported to JavaScript and run on this device.</p>
+  <nav id="nav"><a href="#sudoku">Sudoku</a><a href="#maze">Maze</a><a href="#run-it">Run it yourself</a></nav>
+</div></header>
+
+<main>
+<section class="view band" id="v-sudoku"><div class="wrap stage">
+  <div>
+    <div class="board" id="board" tabindex="0" role="grid" aria-label="Sudoku board: pick a cell, then type a digit"></div>
+    <div class="pad" id="pad"></div>
+    <p class="small">Pick a cell and type 1 to 9 to set a clue, or 0 to clear it. Bold digits are clues.</p>
+  </div>
+  <div>
+    <div class="lab">Puzzle</div>
+    <div class="row" id="levels"></div>
+    <p class="small" id="pinfo">Loading the weights…</p>
+    <input type="text" id="ptext" aria-label="Puzzle as 81 characters" spellcheck="false" autocomplete="off" placeholder="Paste 81 characters: 1-9 for clues, . or 0 for blanks">
+    <div class="lab">Model</div>
+    <select id="msel" aria-label="Model"><option value="paper">The paper's weights (seed 0, 7,716 nonzero numbers)</option><option value="trained" disabled>Trained here (train one below)</option></select>
+    <div class="row" style="margin-top:14px"><button class="go" id="solve" disabled>Solve</button><button id="stop" disabled>Stop</button><button id="clear">Clear board</button></div>
+    <div class="stats">
+      <div><span>Moves per chain</span><b id="s-moves">–</b></div>
+      <div><span>Compute</span><b id="s-flop">–</b></div>
+      <div><span>Time here</span><b id="s-time">–</b></div>
+      <div><span>Energy</span><b id="s-e">–</b></div>
+    </div>
+    <div class="verdict" id="verdict">The search runs 4 chains from random boards. Each move redraws one digit by its energy; red cells are those whose own energy is high, and the search revisits them first. It stops once a board's energy reaches the threshold τ fitted from training solutions.</div>
+  </div>
+</div></section>
+
+<section class="view band notes" id="v-sudoku-learned"><div class="wrap two">
+  <div>
+    <h2>What the numbers say</h2>
+    <div class="mini" id="mini" aria-label="Pick a cell to see what the model couples it to"></div>
+    <div class="key"><span><i style="background:var(--ink)"></i>the picked cell</span><span><i style="background:var(--spot)"></i>cost of the same digit in both cells</span></div>
+  </div>
+  <div>
+    <p id="learned">…</p>
+    <p class="small">Pick any cell on the small board. The model was never told the rules; its fit only saw 1,000 solved puzzles. The rules check under the solver is the only place the page uses them.</p>
+    <h2 style="margin-top:28px">Train one here</h2>
+    <p>The paper's recipe: start every number at zero, take 32 full-batch steps on the pseudolikelihood of 1,000 solved puzzles (each step relabels the digits of every puzzle at random), and shrink small numbers to zero after each step. Here the puzzles are 400 from the forum's hardest list, 300 with 17 clues and 300 from Kaggle (public collections, none of them among the presets). The paper reports 42 ms on a GPU; JavaScript on a laptop takes about ten seconds, longer on a phone.</p>
+    <div class="row"><button class="go" id="train" disabled>Train on 1,000 puzzles</button><span class="small" id="tstat"></span></div>
+    <div class="bar"><i id="tbar"></i></div>
+    <p id="tout" class="small"></p>
+  </div>
+</div></section>
+
+<section class="view band" id="v-maze"><div class="wrap stage">
+  <div>
+    <div class="fig" id="mfig"><canvas id="mcv" aria-label="Maze"></canvas></div>
+    <div class="key"><span><i style="background:var(--mw)"></i>wall</span><span><i style="background:var(--mo)"></i>open, on</span><span><i style="background:var(--mf)"></i>turned off</span><span><i style="background:var(--mp)"></i>left on: the path</span><span><i style="background:var(--ms)"></i>left on, not the path</span></div>
+  </div>
+  <div>
+    <h2>The maze model has 18 numbers</h2>
+    <p>Every open cell is on or off. The search starts with all of them on and, one cell at a time, flips any cell whose other state costs less (temperature zero). It stops when no cell wants to change.</p>
+    <div class="lab">Maze</div>
+    <div class="row" id="mkinds"></div>
+    <p class="small" id="mkdesc"></p>
+    <div class="lab">Model</div>
+    <select id="mmsel" aria-label="Maze model"><option value="paper">The paper's 18 numbers (seed 0)</option><option value="trained" disabled>Trained here</option></select>
+    <div class="row" style="margin-top:14px"><button class="go" id="msolve">Solve</button><button id="mnew">New maze</button><button id="mtrain">Train the 18 numbers here</button></div>
+    <div class="verdict" id="mverdict">Press Solve.</div>
+    <div class="scroll"><table id="mtab"></table></div>
+    <p class="small" id="mrule"></p>
+  </div>
+</div></section>
+
+<section class="view band" id="v-run-it"><div class="wrap">
+  <h2>Run it on your computer</h2>
+  <p>The repo's own Sudoku search is a Triton kernel and needs an NVIDIA GPU. <code>cram_cpu.py</code> is a single-file port for any CPU (Linux, macOS or Windows), using the same checkpoints and constants. I checked it against the repo: its fit gives bitwise the same weights as the repo's <code>train</code>, and its search solves the same puzzles with the same compute on average.</p>
+  <div class="step"><b>1</b><div><h3>Get the code and the weights</h3><div class="cp"><pre><code>git clone https://github.com/Prefrontal-AI/CRAM.git
+cd CRAM</code></pre></div></div></div>
+  <div class="step"><b>2</b><div><h3>Install three packages</h3><p class="small">Python 3.10 or newer. On Linux the default torch download is the large CUDA build; the second line gets the CPU build.</p><div class="cp"><pre><code>python3 -m venv .venv &amp;&amp; . .venv/bin/activate     # Windows: .venv\Scripts\activate
+pip install torch --index-url https://download.pytorch.org/whl/cpu
+pip install numpy numba</code></pre></div></div></div>
+  <div class="step"><b>3</b><div><h3>Save cram_cpu.py in the CRAM folder</h3><p class="small">Copy it, paste it into a new file named <code>cram_cpu.py</code> (about 570 lines). It reads the checkpoints from the clone.</p>
+    <div class="row"><button class="go" id="cpscript" disabled>Copy cram_cpu.py</button><span class="small" id="cpmsg"></span></div>
+    <details><summary>Show the script</summary><pre id="script">Loading…</pre></details></div></div>
+  <div class="step"><b>4</b><div><h3>Solve, benchmark, train</h3><p class="small">The first run compiles the search (a few seconds); later runs reuse it. Outputs below are from my runs on 4 CPU threads.</p><div class="cp"><pre><code>python cram_cpu.py solve ..3.2.6..9..3.5..1..18.64....81.29..7.......8..67.82....26.95..8..2.3..9..5.1.3..</code></pre></div>
+<pre>stopped: energy -0.03790 &lt;= tau + 0.001 = 0.00100
+moves per chain: 3,427  compute: 0.01 GFLOP  time: 6 ms
+rules check (the model never sees the rules): a valid solution</pre>
+    <p class="small" style="margin-top:16px">A file of puzzles, one per line (81 characters; a CSV with the puzzle and solution columns also works):</p>
+    <div class="cp"><pre><code>python cram_cpu.py bench puzzles.txt --n 200</code></pre></div>
+<pre>solved 36/36 (100.00%)   wrong stops 0   budget failures 0
+compute per puzzle: median 0.437 GFLOP, p99 8.30, max 11.07
+CPU time per puzzle: median 172 ms; wall 5.2 s</pre>
+    <p class="small" style="margin-top:16px">Fit your own energy with the paper's recipe (lines with a puzzle and its solution, or puzzles alone, which it solves first), then use it:</p>
+    <div class="cp"><pre><code>python cram_cpu.py fit train.txt --out mine.pt
+python cram_cpu.py bench puzzles.txt --model mine.pt</code></pre></div>
+<pre>fit 1000 puzzles, 32 updates in 0.55 s on the CPU; 8006 nonzero entries of W, 0 of B
+cell pairs with a nonzero table: 1105, of which share a row, column or box: 810 (there are 810 such pairs)</pre>
+    <p class="small" style="margin-top:16px">The 18-number maze model on generated mazes: <code>walled</code> is the paper's kind, <code>loops</code> and <code>open</code> break it.</p>
+    <div class="cp"><pre><code>python cram_cpu.py maze --kind walled --n 100</code></pre></div></div></div>
+  <div class="step"><b>5</b><div><h3>Optional: the paper's own test data</h3><p class="small">The repo's script downloads the datasets from Hugging Face. I couldn't reach Hugging Face from where I built this page, so these commands are untested; the file layout comes from the repo's docs. The paper's Sudoku test set is rows 10,000 and up of <code>full-all.npz</code>.</p><div class="cp"><pre><code>pip install huggingface-hub tyro einops
+python scripts/prepare_data.py sudoku
+python scripts/prepare_data.py maze-unique
+python cram_cpu.py bench data/full-test/full-all.npz --start 10000 --n 1000
+python cram_cpu.py fit data/frm/split/train-s0.npz --out s0.pt
+python cram_cpu.py maze --data data/eqr/maze-30x30-unique-1k --n 1000</code></pre></div></div></div>
+  <div class="step"><b>6</b><div><h3>With an NVIDIA GPU: the official route</h3><p class="small">The repo's README, using <a href="https://docs.astral.sh/uv/">uv</a>. This scores the released checkpoints with the original GPU kernels.</p><div class="cp"><pre><code>uv sync
+uv run python scripts/prepare_data.py sudoku
+uv run python scripts/prepare_data.py maze-unique
+uv run python checkpoints/evaluate.py --tasks sudoku-extreme maze-unique</code></pre></div></div></div>
+</div></section>
+</main>
+
+<footer class="band small"><div class="wrap">Not affiliated with the paper's authors. The weights and the original code are theirs, under Apache-2.0. How this port was checked: the in-browser fit matches the repo's fit to float precision on the same data; over 288 runs on 36 puzzles, the in-browser search solved every one, with the same average compute as my CPU port of the repo's GPU kernel; the maze search gives the same final board as the repo's code on 64 of 64 mazes. Random numbers differ from the GPU's, so single runs differ.</div></footer>
+
+<script src="engine.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id), N = 81;
+const LEVELS = [['easy', 'Easy'], ['typical', 'Typical'], ['hard', 'Hard'], ['hardest', 'Hardest'], ['17 clues', '17 clues']];
+const S = { models: {}, key: 'paper', clue: new Int8Array(N).fill(-1), board: null, flags: null, bad: null, sel: 0, run: false, idx: {}, pick: 40, presets: null, mix: null };
+const store = (k, v) => { try { localStorage.setItem('cram-' + k, v); } catch (e) {} };
+const recall = k => { try { return localStorage.getItem('cram-' + k); } catch (e) { return null; } };
+const fmt = (x, d = 0) => x.toLocaleString('en-US', { maximumFractionDigits: d, minimumFractionDigits: d });
+const sig = x => { if (Math.abs(x) >= 1e-3) return x.toFixed(4).replace('-', '−'); const [m, e] = x.toExponential(1).split('e'); return m.replace('-', '−') + ' × 10' + [...String(+e)].map(c => '⁻⁰¹²³⁴⁵⁶⁷⁸⁹'['-0123456789'.indexOf(c)]).join(''); };
+const gf = f => f < 1e9 ? fmt(f / 1e6, 0) + ' MFLOP' : fmt(f / 1e9, f < 1e10 ? 2 : 1) + ' GFLOP';
+const peer = (i, j) => { const a = i / 9 | 0, b = i % 9, c = j / 9 | 0, d = j % 9; return a === c || b === d || ((a / 3 | 0) === (c / 3 | 0) && (b / 3 | 0) === (d / 3 | 0)); };
+
+// ------------------------------------------------ routing
+const VIEWS = { sudoku: ['v-sudoku', 'v-sudoku-learned'], maze: ['v-maze'], 'run-it': ['v-run-it'] };
+function route() {
+  let h = location.hash.slice(1); if (!VIEWS[h]) h = 'sudoku';
+  document.querySelectorAll('.view').forEach(v => v.classList.toggle('on', VIEWS[h].includes(v.id)));
+  document.querySelectorAll('#nav a').forEach(a => { if (a.getAttribute('href') === '#' + h) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+  if (h === 'maze') { if (!M.mz) newMaze(); drawMaze(); }
+}
+addEventListener('hashchange', route);
+
+// ------------------------------------------------ the Sudoku board
+const board = $('board'), cells = [];
+for (let i = 0; i < N; i++) { const c = document.createElement('div'); c.className = 'cell'; c.setAttribute('role', 'gridcell'); c.onclick = () => { S.sel = i; board.focus(); paint(); }; board.append(c); cells.push(c); }
+$('pad').innerHTML = [1, 2, 3, 4, 5, 6, 7, 8, 9].map(d => `<button data-d="${d}" aria-label="Set ${d}">${d}</button>`).join('') + '<button data-d="0" aria-label="Clear cell">×</button>';
+$('pad').onclick = e => { const b = e.target.closest('button'); if (b) setCell(+b.dataset.d); };
+board.addEventListener('keydown', e => {
+  const mv = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -9, ArrowDown: 9 }[e.key];
+  if (mv) { S.sel = (S.sel + mv + N) % N; paint(); e.preventDefault(); return; }
+  if (/^[0-9]$/.test(e.key)) setCell(+e.key); else if (['Backspace', 'Delete', '.', ' '].includes(e.key)) setCell(0); else return;
+  e.preventDefault();
+});
+function own() { $('pinfo').textContent = 'Your own puzzle.'; document.querySelectorAll('#levels button').forEach(b => b.setAttribute('aria-pressed', 'false')); }
+function setCell(d) { if (S.run) return; S.clue[S.sel] = d ? d - 1 : -1; resetRun(); syncText(); own(); paint(); }
+function resetRun() { S.board = S.flags = S.bad = null; ['s-moves', 's-flop', 's-time', 's-e'].forEach(k => $(k).textContent = '–'); setVerdict('', 'Press Solve.'); }
+function paint() {
+  for (let i = 0; i < N; i++) {
+    const c = cells[i], g = S.clue[i] >= 0, v = g ? S.clue[i] : S.board ? S.board[i] : -1;
+    c.textContent = v >= 0 ? v + 1 : '';
+    c.className = 'cell' + (g ? ' g' : '') + (!g && S.board ? (S.run ? ' t' : ' s') : '') + (S.flags && S.flags[i] ? ' f' : '') + (S.bad && S.bad[i] ? ' x' : '') + (!S.run && i === S.sel ? ' sel' : '');
+  }
+}
+function syncText() { $('ptext').value = Array.from(S.clue, v => v < 0 ? '.' : v + 1).join(''); store('puzzle', $('ptext').value); }
+function loadText(t) { t = t.replace(/\s/g, ''); if (!/^[0-9.]{81}$/.test(t)) return false; S.clue = Int8Array.from(t, ch => ch === '.' || ch === '0' ? -1 : +ch - 1); resetRun(); syncText(); paint(); return true; }
+$('ptext').addEventListener('input', e => {
+  const t = e.target.value.replace(/\s/g, '');
+  if (loadText(t)) own(); else $('pinfo').textContent = `A puzzle is 81 characters of 1-9 and . or 0 (now ${t.length}).`;
+});
+$('clear').onclick = () => { if (S.run) return; S.clue.fill(-1); resetRun(); syncText(); $('pinfo').textContent = 'An empty board: type your own puzzle.'; paint(); };
+function pickLevel(k, name) {
+  const L = S.presets[k]; S.idx[k] = ((S.idx[k] ?? -1) + 1) % L.length; const p = L[S.idx[k]];
+  loadText(p.p);
+  $('pinfo').textContent = `${name}, ${S.idx[k] + 1} of ${L.length}` + (p.flop ? `. The paper's model needed ${gf(p.flop)} on it in one of my CPU runs.` : '. One of 12 well-behaved puzzles from a public collection.');
+  document.querySelectorAll('#levels button').forEach(b => b.setAttribute('aria-pressed', b.dataset.k === k));
+}
+$('levels').innerHTML = LEVELS.map(([k, n]) => `<button data-k="${k}" aria-pressed="false">${n}</button>`).join('');
+$('levels').onclick = e => { const b = e.target.closest('button'); if (b && !S.run) pickLevel(b.dataset.k, b.textContent); };
+
+function setVerdict(cls, text) { const v = $('verdict'); v.className = 'verdict ' + cls; v.textContent = text; }
+function conflicts(clue) { let n = 0; for (let i = 0; i < N; i++) for (let j = i + 1; j < N; j++) if (clue[i] >= 0 && clue[i] === clue[j] && peer(i, j)) n++; return n; }
+
+// ------------------------------------------------ solving in a worker (Stop ends the worker)
+let sw = null, t0 = 0;
+function solve() {
+  const m = S.models[S.key]; if (!m || S.run) return;
+  if (!S.clue.some(v => v < 0)) { setVerdict('', 'The board is full: nothing to solve.'); return; }
+  S.run = true; S.board = null; S.bad = null; t0 = performance.now(); setBusy(true); paint();
+  const cf = conflicts(S.clue);
+  setVerdict('', cf ? `These clues already break a rule (${cf} clashing pair${cf > 1 ? 's' : ''}), so no board can reach τ. The search will run until you stop it or its budget ends.` : 'Searching. Red cells have high energy and are redrawn first.');
+  sw = new Worker('engine.js');
+  sw.onmessage = e => {
+    const d = e.data; if (d.cmd !== 'progress' && d.cmd !== 'done') return;
+    S.board = d.board; S.flags = d.flags;
+    $('s-moves').textContent = fmt(d.moves); $('s-flop').textContent = gf(d.flop); $('s-time').textContent = d.ms < 1000 ? fmt(d.ms) + ' ms' : fmt(d.ms / 1000, 1) + ' s';
+    $('s-e').textContent = d.E.toFixed(3);
+    if (d.cmd === 'done') finish(d, m);
+    paint();
+  };
+  sw.onerror = () => { stop(); setVerdict('bad', 'The solver could not start in this browser.'); };
+  sw.postMessage({ cmd: 'model', entries: m.entries, B: m.B, tau: m.tau, ebar: m.ebar, hbar: m.hbar });
+  sw.postMessage({ cmd: 'solve', clue: Array.from(S.clue), seed: (Math.random() * 2 ** 31) | 0, cap: 4e11 });
+}
+function finish(d, m) {
+  sw.terminate(); sw = null; S.run = false; setBusy(false);
+  const chk = CRAM.checkBoard(d.board, S.clue); S.bad = chk.ok ? null : chk.bad; S.flags = null;
+  const stopTxt = d.stopped ? `Stopped: energy ${d.E.toFixed(4)} ≤ τ + 0.001 = ${(m.tau + 1e-3).toFixed(4)}.` : 'Ran out of budget (4×10¹¹ flop, the paper\'s cap) without reaching τ. The board shown is the lowest-energy one it saw.';
+  const n = chk.ok ? 0 : chk.bad.reduce((a, b) => a + b, 0);
+  setVerdict(chk.ok ? 'ok' : 'bad', stopTxt + ' Rules check (never seen by the model): ' + (chk.ok ? 'a valid solution.' : `not valid; ${n} cells break a rule (red).` + (d.stopped ? ' A wrong stop: the threshold τ let a near-miss through.' : '')));
+}
+function stop() { if (sw) sw.terminate(); sw = null; if (!S.run) return; S.run = false; S.flags = null; setBusy(false); setVerdict('', 'Stopped by you. The board shows the lowest-energy chain at that moment.'); paint(); }
+function setBusy(b) { $('solve').disabled = b || !S.models[S.key]; $('stop').disabled = !b; $('clear').disabled = b; $('msel').disabled = b; document.querySelectorAll('#levels button,#pad button').forEach(x => x.disabled = b); }
+$('solve').onclick = solve; $('stop').onclick = stop;
+$('msel').onchange = e => { S.key = e.target.value; resetRun(); paint(); describe(); };
+
+// ------------------------------------------------ what the weights encode
+function analyze(m) {
+  const same = new Float64Array(N * N), pairs = new Set(); let pk = 0, pd = [], other = [], offd = 0;
+  for (let k = 0; k < m.entries.length; k += 5) {
+    const [i, j, a, c, v] = m.entries.slice(k, k + 5); pairs.add(i * N + j);
+    if (a === c) { same[i * N + j] += v / 9; same[j * N + i] += v / 9; } else offd++;
+    if (peer(i, j)) { if (a === c) pd.push(v); } else other.push(v);
+  }
+  for (const p of pairs) if (peer(p / N | 0, p % N)) pk++;
+  const mean = x => x.reduce((a, b) => a + b, 0) / (x.length || 1);
+  return { same, pairs: pairs.size, peers: pk, pd, other, offd, nnz: m.entries.length / 5, bnz: m.B.filter(v => v !== 0).length, mean,
+    max: Math.max(...same.map(Math.abs)) };
+}
+const mini = $('mini'), mcells = [];
+for (let i = 0; i < N; i++) { const c = document.createElement('i'); c.title = `row ${(i / 9 | 0) + 1}, column ${i % 9 + 1}`; c.onclick = () => { S.pick = i; heat(); }; mini.append(c); mcells.push(c); }
+function heat() {
+  const m = S.models[S.key]; if (!m) return; const a = m.stats;
+  for (let j = 0; j < N; j++) { const v = a.same[S.pick * N + j]; mcells[j].className = j === S.pick ? 'me' : ''; mcells[j].style.background = v > 0 ? `color-mix(in srgb, var(--spot) ${Math.round(15 + 85 * v / a.max)}%, transparent)` : ''; }
+}
+function describe() {
+  const m = S.models[S.key]; if (!m) return; const a = m.stats, mn = Math.min(...a.pd), mx = Math.max(...a.pd);
+  const lo = a.other.length ? Math.min(...a.other) : 0, hi = a.other.length ? Math.max(...a.other) : 0;
+  $('learned').textContent = `${m.label} stores a 9 × 9 table for each of the 3,240 pairs of cells. After training, ${fmt(a.nnz + a.bnz)} of its 263,169 numbers are nonzero, in ${fmt(a.pairs)} pairs. `
+    + `Of the 810 pairs that share a row, column or box, ${a.peers} carry a cost for holding the same digit: ${a.mean(a.pd).toFixed(2)} on average (${mn.toFixed(2)} to ${mx.toFixed(2)}). That is the rule of Sudoku, found from solved puzzles alone. `
+    + (a.other.length ? `The other ${fmt(a.pairs - a.peers)} pairs hold only small numbers, ${hi <= 0 ? 'all negative, down to ' + lo.toFixed(3) : 'from ' + lo.toFixed(3) + ' to ' + hi.toFixed(3)}. ` : '')
+    + (a.offd ? `${fmt(a.offd)} number${a.offd > 1 ? 's sit' : ' sits'} on a pair of different digits. ` : 'No number sits on a pair of different digits. ')
+    + (a.bnz ? `${fmt(a.bnz)} of the 729 per-cell costs ${a.bnz > 1 ? 'are' : 'is'} nonzero.` : 'All 729 per-cell costs are zero.');
+  heat();
+}
+
+// ------------------------------------------------ training in a worker
+$('train').onclick = async () => {
+  const b = $('train'); b.disabled = true; $('tout').textContent = ''; $('tstat').textContent = 'Loading 1,000 solved puzzles…';
+  try { if (!S.mix) S.mix = await (await fetch('data/train-mix.json')).json(); } catch (e) { $('tstat').textContent = 'Could not load the training puzzles.'; b.disabled = false; return; }
+  const n = S.mix.sol.length, sol = new Array(n * N), free = new Array(n * N);
+  S.mix.sol.forEach((s, q) => { for (let i = 0; i < N; i++) { sol[q * N + i] = +s[i] - 1; free[q * N + i] = S.mix.clue[q][i] === '0' ? 1 : 0; } });
+  const tw = new Worker('engine.js');
+  tw.onmessage = e => {
+    const d = e.data;
+    if (d.cmd === 'tprogress') { $('tbar').style.width = (100 * d.k / 32) + '%'; $('tstat').textContent = `Step ${d.k} of 32 · loss ${d.loss.toFixed(3)} · ${fmt(d.ms / 1000, 1)} s`; }
+    if (d.cmd === 'trained') {
+      tw.terminate(); b.disabled = false; b.textContent = 'Train again';
+      const m = { entries: d.entries, B: d.B, tau: d.tau, ebar: d.ebar, hbar: d.hbar, label: 'The model trained here' }; m.stats = analyze(m); S.models.trained = m;
+      const o = $('msel').querySelector('[value=trained]'); o.disabled = false; o.textContent = `Trained here (${fmt(d.nonzero)} nonzero numbers)`;
+      $('tstat').textContent = `Done: 32 steps in ${fmt(d.ms / 1000, 1)} s on this device.`;
+      $('tout').textContent = `It found ${m.stats.peers} of the 810 row, column and box pairs, with ${fmt(d.nonzero)} nonzero numbers. Its stop threshold τ = ${sig(d.tau)} (the paper's seed 0: ${sig(S.models.paper.tau)}). It is now selected above, so Solve uses it. In my Python runs of this recipe on these puzzles, the fit solved 1,458 of 1,465 magictour puzzles and stopped 7 times on a wrong board, because τ is fitted from the training solutions; the paper's own weights made no wrong stops in about 5,800 of my runs.`;
+      if (!S.run) { $('msel').value = 'trained'; S.key = 'trained'; resetRun(); paint(); describe(); }
+    }
+  };
+  tw.onerror = () => { $('tstat').textContent = 'Training could not start in this browser.'; b.disabled = false; };
+  tw.postMessage({ cmd: 'train', sol, free, b: n, seed: (Math.random() * 1e6) | 0 });
+};
+
+// ------------------------------------------------ mazes
+const KINDS = [['walled', 'Walled, one path', 'The paper\'s kind of maze: a perfect maze inside an outer wall, so the path from S to G is unique.'],
+  ['loops', 'Loops off the path', 'The same, plus up to 40 openings that make loops away from the path. The path is still the only route from S to G.'],
+  ['open', 'No outer wall', 'A perfect maze whose top and left edges are open to the grid border.']];
+const M = { kind: recall('maze') || 'walled', mz: null, sv: null, models: {}, key: 'paper', raf: 0, seed: (Math.random() * 1e6) | 0, last: -1 };
+$('mkinds').innerHTML = KINDS.map(([k, n]) => `<button data-k="${k}" aria-pressed="false">${n}</button>`).join('');
+$('mkinds').onclick = e => { const b = e.target.closest('button'); if (b) { M.kind = b.dataset.k; store('maze', M.kind); newMaze(); } };
+function newMaze() {
+  cancelAnimationFrame(M.raf); M.seed++;
+  const k = M.kind, mz = CRAM.genMaze(k === 'loops' ? 'loops' : 'kruskal', k !== 'open', M.seed);
+  M.mz = mz; M.sv = null; M.last = -1;
+  document.querySelectorAll('#mkinds button').forEach(b => b.setAttribute('aria-pressed', b.dataset.k === k));
+  $('mkdesc').textContent = KINDS.find(x => x[0] === k)[2]; $('mverdict').className = 'verdict'; $('mverdict').textContent = 'Press Solve.'; drawMaze();
+}
+function solveMaze() {
+  if (!M.mz || !M.models[M.key]) return; cancelAnimationFrame(M.raf);
+  M.sv = new CRAM.MazeSolver(M.models[M.key], M.mz, M.seed); const sv = M.sv;
+  const tick = () => {
+    const before = Array.from(sv.st); sv.step(3); M.last = before.findIndex((v, i) => v !== sv.st[i]);
+    $('mverdict').className = 'verdict'; $('mverdict').textContent = `Flipping cells off: ${sv.moves} moves.`;
+    drawMaze(); if (!sv.done) M.raf = requestAnimationFrame(tick); else mazeVerdict();
+  };
+  M.raf = requestAnimationFrame(tick);
+}
+function mazeVerdict() {
+  const { tok, tgt } = M.mz, st = M.sv.st; let extra = 0, miss = 0;
+  for (let i = 0; i < 900; i++) if (tok[i] === 1) { if (st[i] && !tgt[i]) extra++; if (!st[i] && tgt[i]) miss++; }
+  const v = $('mverdict'), ok = !extra && !miss; v.className = 'verdict ' + (ok ? 'ok' : 'bad');
+  v.textContent = `Done in ${M.sv.moves} moves. ` + (ok ? 'Right: the cells left on are exactly the path from S to G.' :
+    `Wrong: ${extra} cells left on that are not on the path${miss ? `, ${miss} path cells turned off` : ''}. ` +
+    (M.kind === 'loops' ? 'A loop has no dead end, so its cells never turn off, and nor do the corridors that join it to the path.' :
+     M.kind === 'open' ? 'A wall pushes a cell toward off, but outside the grid there is nothing to push, so dead ends touching the open edge stay on, and so does every corridor behind them.' : ''));
+  M.last = -1; drawMaze();
+}
+const mcv = $('mcv');
+function drawMaze() {
+  if (!M.mz || !mcv.clientWidth) return;
+  const dpr = devicePixelRatio || 1, W = mcv.clientWidth; mcv.width = W * dpr; mcv.height = W * dpr;
+  const g = mcv.getContext('2d');
+  // custom properties resolved to colours through a probe element
+  const probe = $('mfig'); const res = n => { probe.style.color = `var(${n})`; return getComputedStyle(probe).color; };
+  const C = { ink: res('--mw'), paper: res('--mo'), zone: res('--mf'), spot: res('--mp'), soft: res('--ms') }; probe.style.color = '';
+  g.scale(dpr, dpr); const s = W / 30, { tok, tgt } = M.mz, st = M.sv ? M.sv.st : null, done = M.sv && M.sv.done;
+  for (let i = 0; i < 900; i++) {
+    const x = (i % 30) * s, y = (i / 30 | 0) * s, t = tok[i];
+    let f = t === 0 ? C.ink : t > 1 ? C.spot : !st || st[i] ? (done ? (tgt[i] ? C.spot : C.soft) : C.paper) : C.zone;
+    g.fillStyle = f; g.fillRect(x, y, s + .5, s + .5);
+    if (done && t === 1 && st[i] && !tgt[i]) { g.fillStyle = C.spot; g.beginPath(); g.arc(x + s / 2, y + s / 2, s / 7, 0, 7); g.fill(); }
+  }
+  if (M.last >= 0) { g.strokeStyle = C.spot; g.lineWidth = 2; g.strokeRect((M.last % 30) * s + 1, (M.last / 30 | 0) * s + 1, s - 2, s - 2); }
+  g.fillStyle = '#fff'; g.font = `800 ${s * .7}px Archivo, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
+  for (let i = 0; i < 900; i++) if (tok[i] > 1) g.fillText(tok[i] === 2 ? 'S' : 'G', (i % 30 + .5) * s, ((i / 30 | 0) + .55) * s);
+}
+const mro = new ResizeObserver(drawMaze); mro.observe($('mfig'));
+function mazeTable() {
+  const m = M.models[M.key]; if (!m) return; const T = m.T, b = m.b, f = v => (v >= 0 ? '+' : '−') + Math.abs(v).toFixed(2);
+  const names = ['Right or left', 'Diagonal ↙ ↗', 'Below or above', 'Diagonal ↘ ↖'];
+  $('mtab').innerHTML = '<tr><th>Neighbour</th><th>both off</th><th>me off, it on</th><th>me on, it off</th><th>both on</th></tr>' +
+    T.map((t, k) => `<tr><td>${names[k]}</td><td>${f(t[0][0])}</td><td>${f(t[0][1])}</td><td>${f(t[1][0])}</td><td>${f(t[1][1])}</td></tr>`).join('') +
+    `<tr><td>Open cell, alone</td><td colspan="2">off ${f(-b[0])}</td><td colspan="2">on ${f(-b[1])}</td></tr>`;
+  // on-minus-off cost of an open cell with n of its 4 side neighbours on, the rest off or wall (diagonals left out)
+  const a = (T[0][1][1] + T[2][1][1]) / 2, bo = (T[0][1][0] + T[2][1][0]) / 2, c = (T[0][0][1] + T[2][0][1]) / 2, d = (T[0][0][0] + T[2][0][0]) / 2;
+  let need = -1; for (let n = 0; n <= 4; n++) { const diff = n * a + (4 - n) * bo - b[1] - (n * c + (4 - n) * d - b[0]); if (diff < 0) { need = n; break; } }
+  $('mrule').textContent = `Costs, in units of energy: walls count as off. Read across a row: a cell next to an on cell pays ${f(T[0][1][1])} to be on and ${f(T[0][0][1])} to be off. Added up over its four side neighbours, ` +
+    (need >= 0 ? `an open cell is cheaper on only when at least ${need} of them are on. With ${need === 2 ? 'two' : need}, that is dead-end filling: a corridor with one way in turns off, cell by cell, until only the path is left.` : 'no cell is ever cheaper on.');
+}
+$('msolve').onclick = solveMaze; $('mnew').onclick = newMaze;
+$('mmsel').onchange = e => { M.key = e.target.value; mazeTable(); if (M.mz) { M.sv = null; cancelAnimationFrame(M.raf); $('mverdict').className = 'verdict'; $('mverdict').textContent = 'Press Solve.'; drawMaze(); } };
+$('mtrain').onclick = () => {
+  const b = $('mtrain'); b.disabled = true; $('mverdict').className = 'verdict'; $('mverdict').textContent = 'Making 1,000 walled mazes…';
+  const mw = new Worker('engine.js');
+  mw.onmessage = e => {
+    const d = e.data;
+    if (d.cmd === 'mprogress') $('mverdict').textContent = `Making 1,000 walled mazes: ${d.made}`;
+    if (d.cmd === 'mtrained') {
+      mw.terminate(); b.disabled = false; b.textContent = 'Train again'; M.models.trained = { T: d.T, b: d.b };
+      const o = $('mmsel').querySelector('[value=trained]'); o.disabled = false; $('mmsel').value = 'trained'; M.key = 'trained'; mazeTable();
+      $('mverdict').textContent = `Trained the 18 numbers from zero: 20 steps on batches of 64 of 1,000 mazes made here (not the paper's data), in ${fmt(d.ms)} ms. Compare the table with the paper's: the same rule comes out. Press Solve to use it.`;
+      M.sv = null; drawMaze();
+    }
+  };
+  mw.onerror = () => { b.disabled = false; $('mverdict').textContent = 'Training could not start in this browser.'; };
+  mw.postMessage({ cmd: 'mtrain', n: 1000, seed: (Math.random() * 1e6) | 0 });
+};
+
+// ------------------------------------------------ copy buttons and the script
+function copy(text, msgEl, pre, rest = '', short = false) {
+  const ok = () => { msgEl.textContent = 'Copied'; setTimeout(() => msgEl.textContent = rest, 2000); };
+  const fail = () => { if (pre) { const r = document.createRange(); r.selectNodeContents(pre); getSelection().removeAllRanges(); getSelection().addRange(r); } msgEl.textContent = short ? 'Press Ctrl+C' : 'Copying is blocked here: the text is selected, press Ctrl+C or ⌘C.'; setTimeout(() => msgEl.textContent = rest, 6000); };
+  try { navigator.clipboard.writeText(text).then(ok, fail); } catch (e) { fail(); }
+}
+document.querySelectorAll('.cp').forEach(box => {
+  const pre = box.querySelector('pre'), b = document.createElement('button'); b.textContent = 'Copy';
+  b.onclick = () => copy(pre.textContent, b, pre, 'Copy', true); box.append(b);
+});
+fetch('cram_cpu.py').then(r => r.text()).then(t => { $('script').textContent = t; $('cpscript').disabled = false; $('cpscript').onclick = () => { const d = $('script').closest('details'); d.open = true; copy(t, $('cpmsg'), $('script')); }; })
+  .catch(() => { $('script').textContent = 'Could not load the script.'; });
+
+// ------------------------------------------------ start
+Promise.all(['data/sudoku-seed0.json', 'data/presets.json', 'data/maze-seed0.json'].map(u => fetch(u).then(r => { if (!r.ok) throw new Error(u); return r.json(); })))
+  .then(([sd, pr, mz]) => {
+    const m = { entries: sd.entries, B: sd.B, tau: sd.tau, ebar: sd.ebar, hbar: sd.hbar, label: 'The paper\'s model (seed 0)' }; m.stats = analyze(m);
+    S.models.paper = m; S.presets = pr; M.models.paper = { T: mz.T, b: mz.b };
+    $('solve').disabled = false; $('train').disabled = false;
+    const saved = recall('puzzle');
+    if (saved && loadText(saved)) $('pinfo').textContent = 'Your last puzzle.'; else pickLevel('hard', 'Hard');
+    describe(); mazeTable(); route(); paint();
+  })
+  .catch(() => { $('pinfo').textContent = 'Could not load the model files.'; });
+route(); paint();
+}
+</script>
+</body>
+</html>
