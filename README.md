@@ -1,5 +1,7 @@
 # CRAM puzzle solver
 
+**Live site:** https://y87cbw5jrm-svg.github.io/cram-puzzle-solver/
+
 | File | What it is |
 |---|---|
 | `index.html` | The page |
